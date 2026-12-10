@@ -18,6 +18,9 @@ export interface CanSet {
 /** Fill ratio (0..1) per can key, per set id. */
 export type Levels = Record<string, Record<string, number>>
 
+/** Date a can was filled (`YYYY-MM-DD`) per can key, per set id. Empty cans have none. */
+export type Filled = Record<string, Record<string, string>>
+
 export interface Totals {
   /** litres */
   capacity: number
@@ -98,6 +101,63 @@ export function reconcile(sets: CanSet[], stored: unknown): Levels {
     }
   }
   return levels
+}
+
+const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** True for a real calendar date written as `YYYY-MM-DD`. */
+export function isDate(v: unknown): v is string {
+  const m = typeof v === 'string' ? datePattern.exec(v) : null
+  if (!m) return false
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return d.toISOString().slice(0, 10) === v
+}
+
+/** Today in the server's local time zone, as `YYYY-MM-DD`. */
+export function localDate(now: Date = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+/**
+ * Keeps the stored fill date of every can that still exists and holds fuel;
+ * empty, new and removed cans have none.
+ */
+export function reconcileFilled(sets: CanSet[], levels: Levels, stored: unknown): Filled {
+  const old = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {}
+  const filled: Filled = {}
+  for (const set of sets) {
+    const before = old[set.id] && typeof old[set.id] === 'object' ? (old[set.id] as Record<string, unknown>) : {}
+    filled[set.id] = {}
+    for (const can of set.cans) {
+      const v = before[can.key]
+      if ((levels[set.id]?.[can.key] ?? 0) > 0 && isDate(v)) filled[set.id][can.key] = v
+    }
+  }
+  return filled
+}
+
+/**
+ * Fill dates after a change of levels. The oldest fuel counts: a can that
+ * was empty and gets fuel is dated `date`, topping up keeps its date, an
+ * empty can has none. Cans listed in `dated` take `date` whenever they hold
+ * fuel, which is how someone records when a can was filled. A can that held
+ * fuel before dates were kept stays undated until then.
+ */
+export function nextFilled(
+  before: Record<string, number>,
+  after: Record<string, number>,
+  filled: Record<string, string>,
+  date: string,
+  dated: readonly string[] = []
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, level] of Object.entries(after)) {
+    if (level <= 0) continue
+    if (dated.includes(key) || !((before[key] ?? 0) > 0)) out[key] = date
+    else if (filled[key]) out[key] = filled[key]
+  }
+  return out
 }
 
 export function totals(set: CanSet, levels: Record<string, number>): Totals {

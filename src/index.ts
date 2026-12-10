@@ -1,17 +1,21 @@
 import type { ActionResult, Plugin, ServerAPI } from '@signalk/server-api'
 import { registerApi, type RouterLike } from './api.js'
-import { buildSets, reconcile } from './model.js'
-import { ConfigSchema } from './schema.js'
-import { LevelStore } from './store.js'
+import { buildSets, reconcile, reconcileFilled } from './model.js'
+import { ConfigSchema, DEFAULT_RESEND_SECONDS } from './schema.js'
+import { JsonStore } from './store.js'
 import { BadValue, errorStatus, NotFound, setPath, Tracker } from './tracker.js'
 
 const PLUGIN_ID = 'jerry-can-tracker'
 
-/** Values that only change when someone changes them: never stale. */
+/**
+ * Values that only change when someone changes them: the server never treats
+ * them as stale, whether or not the plugin sends them again.
+ */
 const EVENT_PATHS = ['capacity', 'currentVolume', 'currentLevel'] as const
 
 export default function createPlugin(app: ServerAPI): Plugin {
   let tracker: Tracker | undefined
+  let timer: ReturnType<typeof setInterval> | undefined
   let generation = 0
 
   const failed = (error: unknown): ActionResult => ({
@@ -53,15 +57,18 @@ export default function createPlugin(app: ServerAPI): Plugin {
       const run = ++generation
       const { sets, errors } = buildSets((config as { sets?: unknown }).sets)
       for (const e of errors) app.error(e)
-      const store = new LevelStore(app.getDataDirPath())
-      store
-        .load()
-        .then(async (stored) => {
+      const resend = resendSeconds((config as { resendInterval?: unknown }).resendInterval)
+      const dir = app.getDataDirPath()
+      const stores = { levels: new JsonStore(dir), filled: new JsonStore(dir, 'filled.json') }
+      Promise.all([stores.levels.load(), stores.filled.load()])
+        .then(async ([storedLevels, storedFilled]) => {
           if (run !== generation) return
-          const levels = reconcile(sets, stored)
-          await store.save(levels)
+          const levels = reconcile(sets, storedLevels)
+          const filled = reconcileFilled(sets, levels, storedFilled)
+          await stores.levels.save(levels)
+          await stores.filled.save(filled)
           if (run !== generation) return
-          const t = new Tracker(app, PLUGIN_ID, sets, levels, store)
+          const t = new Tracker(app, PLUGIN_ID, sets, levels, filled, stores)
           tracker = t
           for (const set of sets) {
             const base = setPath(set)
@@ -81,18 +88,29 @@ export default function createPlugin(app: ServerAPI): Plugin {
             })
           }
           t.publish()
+          if (resend > 0 && sets.length > 0) {
+            timer = setInterval(() => {
+              try {
+                t.publish()
+              } catch (error) {
+                app.error(`Could not resend values: ${String(error)}`)
+              }
+            }, resend * 1000)
+          }
           setMetadata(app, sets.map(setPath))
           const status = t.status()
           if (errors.length > 0) app.setPluginError(`${errors.join('; ')} | ${status}`)
           else app.setPluginStatus(status)
         })
         .catch((error: unknown) => {
-          if (run === generation) app.setPluginError(`Could not load fill levels: ${String(error)}`)
+          if (run === generation) app.setPluginError(`Could not load fill levels or dates: ${String(error)}`)
         })
     },
 
     stop() {
       generation++
+      clearInterval(timer)
+      timer = undefined
       tracker?.clear()
       tracker = undefined
     },
@@ -102,6 +120,11 @@ export default function createPlugin(app: ServerAPI): Plugin {
     }
   }
   return plugin
+}
+
+function resendSeconds(v: unknown): number {
+  if (v === undefined) return DEFAULT_RESEND_SECONDS
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : DEFAULT_RESEND_SECONDS
 }
 
 function setMetadata(app: ServerAPI, bases: string[]): void {

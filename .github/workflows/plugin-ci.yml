@@ -16,4 +16,6 @@ permissions:
 
 jobs:
   plugin-ci:
-    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@92a2405cebfb94f84a78ef35183b75f3cb098150 # v2.37.0
+    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@c8f0dddf76c64c1c6ace083a40a34db839817850 # v2.38.0
+    with:
+      node-versions: '["24", "26"]'

@@ -20,6 +20,48 @@ function fmt(litres) {
   return (Math.round(litres * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 })
 }
 
+/** Today in the browser's time zone, as YYYY-MM-DD. */
+function today() {
+  const d = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/** Whole days between two YYYY-MM-DD dates. */
+function daysBetween(from, to) {
+  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)
+}
+
+function ageText(filled) {
+  const date = new Date(Date.parse(filled)).toLocaleDateString(undefined, { timeZone: 'UTC', dateStyle: 'medium' })
+  const days = daysBetween(filled, today())
+  const age = days === 0 ? 'today' : days === 1 ? '1 day old' : days > 1 ? `${days} days old` : 'in the future'
+  return `Filled ${date} · ${age}`
+}
+
+/**
+ * Shows a date form filled in with today; OK calls `onOk` with the chosen
+ * date, Cancel just closes it.
+ */
+function setupDateForm(form, onOk) {
+  const input = form.elements.filled
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault()
+    if (!input.value) return
+    form.hidden = true
+    onOk(input.value)
+  })
+  form.querySelector('[data-action="cancel"]').addEventListener('click', () => {
+    form.hidden = true
+  })
+  return () => {
+    input.value = today()
+    input.max = today()
+    form.hidden = false
+    input.focus()
+  }
+}
+
 function showMessage(text, kind = 'error') {
   messageEl.textContent = text
   messageEl.className = `message ${kind}`
@@ -53,7 +95,10 @@ function renderSet(set) {
   if (!el) {
     el = setTemplate.content.firstElementChild.cloneNode(true)
     el.dataset.set = set.id
-    el.querySelector('[data-action="fill"]').addEventListener('click', () => change(set.id, `/sets/${enc(set.id)}/fill`))
+    const askFillAll = setupDateForm(el.querySelector(':scope > .date-form'), (filled) =>
+      change(set.id, `/sets/${enc(set.id)}/fill`, { filled })
+    )
+    el.querySelector('[data-action="fill"]').addEventListener('click', askFillAll)
     el.querySelector('[data-action="empty"]').addEventListener('click', () => change(set.id, `/sets/${enc(set.id)}/empty`))
     el.querySelector('.volume-form').addEventListener('submit', (ev) => {
       ev.preventDefault()
@@ -89,6 +134,8 @@ function renderSet(set) {
       for (const b of li.querySelectorAll('button[data-level]')) {
         b.addEventListener('click', () => change(set.id, path, { level: Number(b.dataset.level) }))
       }
+      const askFull = setupDateForm(li.querySelector('.date-form'), (filled) => change(set.id, path, { level: 1, filled }))
+      li.querySelector('[data-action="full"]').addEventListener('click', askFull)
       const range = li.querySelector('input[type="range"]')
       range.addEventListener('input', () => {
         li.querySelector('.can-volume').textContent = canText(can, Number(range.value) / 100)
@@ -98,6 +145,9 @@ function renderSet(set) {
     }
     li.querySelector('.can-name').textContent = can.name
     li.querySelector('.can-volume').textContent = canText(can, can.level)
+    const age = li.querySelector('.can-age')
+    age.hidden = !(can.level > 0 && can.filled)
+    age.textContent = age.hidden ? '' : ageText(can.filled)
     const range = li.querySelector('input[type="range"]')
     if (document.activeElement !== range) range.value = String(Math.round(can.level * 100))
   }

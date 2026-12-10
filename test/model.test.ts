@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSets, fillInOrder, reconcile, totals } from '../src/model.js'
+import { buildSets, fillInOrder, isDate, localDate, nextFilled, reconcile, reconcileFilled, totals } from '../src/model.js'
 
 const diesel = {
   id: 'dieselCans',
@@ -94,5 +94,41 @@ describe('totals and fillInOrder', () => {
     expect(fillInOrder(set, 27.5)).toEqual({ '0-0': 1, '0-1': 0.375, '1-0': 0 })
     expect(fillInOrder(set, 45)).toEqual({ '0-0': 1, '0-1': 1, '1-0': 1 })
     expect(fillInOrder(set, -3)).toEqual({ '0-0': 0, '0-1': 0, '1-0': 0 })
+  })
+})
+
+describe('fill dates', () => {
+  it('accepts only real calendar dates', () => {
+    expect(isDate('2026-12-11')).toBe(true)
+    expect(isDate('2028-02-29')).toBe(true)
+    for (const v of ['2026-02-30', '2026-13-01', '2026-1-01', '11.12.2026', '', 20261211, undefined]) {
+      expect(isDate(v)).toBe(false)
+    }
+  })
+
+  it('writes the local date', () => {
+    expect(localDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
+  })
+
+  it('keeps the oldest fuel: dates new fuel, keeps topped-up cans, clears empty ones', () => {
+    const before = { a: 0, b: 0.5, c: 1, d: 0.2 }
+    const after = { a: 0.5, b: 1, c: 0, d: 0.2 }
+    const filled = { b: '2026-10-01', c: '2026-09-01', d: '2026-08-01' }
+    expect(nextFilled(before, after, filled, '2026-12-11')).toEqual({ a: '2026-12-11', b: '2026-10-01', d: '2026-08-01' })
+  })
+
+  it('dates listed cans explicitly and leaves cans from before dates were kept undated', () => {
+    const before = { a: 1, b: 1 }
+    const after = { a: 1, b: 1 }
+    expect(nextFilled(before, after, { a: '2026-10-01' }, '2026-12-01', ['a'])).toEqual({ a: '2026-12-01' })
+    expect(nextFilled({ a: 1 }, { a: 0 }, { a: '2026-10-01' }, '2026-12-01', ['a'])).toEqual({})
+  })
+
+  it('reconciles stored dates with the levels', () => {
+    const { sets } = buildSets([diesel])
+    const levels = { dieselCans: { '0-0': 1, '0-1': 0, '1-0': 0.5 } }
+    const stored = { dieselCans: { '0-0': '2026-11-01', '0-1': '2026-11-02', '1-0': 'soon', '9-9': '2026-01-01' }, gone: {} }
+    expect(reconcileFilled(sets, levels, stored)).toEqual({ dieselCans: { '0-0': '2026-11-01' } })
+    expect(reconcileFilled(sets, levels, 'nope')).toEqual({ dieselCans: {} })
   })
 })

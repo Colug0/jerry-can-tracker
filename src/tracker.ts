@@ -1,9 +1,23 @@
 import type { Path, PathValue, ServerAPI } from '@signalk/server-api'
-import { clampRatio, fillInOrder, litres, totals, type Can, type CanSet, type Levels } from './model.js'
-import type { LevelStore } from './store.js'
+import {
+  clampRatio,
+  fillInOrder,
+  isDate,
+  litres,
+  localDate,
+  nextFilled,
+  totals,
+  type Can,
+  type CanSet,
+  type Filled,
+  type Levels
+} from './model.js'
+import type { JsonStore } from './store.js'
 
 export interface CanView extends Can {
   level: number
+  /** Date the can was filled, `YYYY-MM-DD`; only for cans that hold fuel */
+  filled?: string
 }
 
 export interface SetView {
@@ -34,14 +48,21 @@ export function setPath(set: CanSet): string {
   return `tanks.${set.kind}.${set.id}`
 }
 
-/** Holds the sets and their fill levels while the plugin runs. */
+export interface Stores {
+  levels: JsonStore
+  filled: JsonStore
+}
+
+/** Holds the sets, their fill levels and fill dates while the plugin runs. */
 export class Tracker {
   constructor(
     private readonly app: ServerAPI,
     private readonly pluginId: string,
     readonly sets: CanSet[],
     private readonly levels: Levels,
-    private readonly store: LevelStore
+    private readonly filled: Filled,
+    private readonly stores: Stores,
+    private readonly today: () => string = () => localDate()
   ) {}
 
   private queue: Promise<unknown> = Promise.resolve()
@@ -55,6 +76,7 @@ export class Tracker {
 
   view(set: CanSet): SetView {
     const levels = this.levels[set.id]
+    const filled = this.filled[set.id] ?? {}
     return {
       id: set.id,
       name: set.name,
@@ -62,7 +84,7 @@ export class Tracker {
       fluid: set.fluid,
       path: setPath(set),
       ...totals(set, levels),
-      cans: set.cans.map((c) => ({ ...c, level: levels[c.key] ?? 0 }))
+      cans: set.cans.map((c) => ({ ...c, level: levels[c.key] ?? 0, ...(filled[c.key] ? { filled: filled[c.key] } : {}) }))
     }
   }
 
@@ -70,19 +92,25 @@ export class Tracker {
     return this.sets.map((s) => this.view(s))
   }
 
-  /** Sets one can to a fill ratio (0..1). */
-  setCan(id: string, key: string, level: unknown): Promise<SetView> {
+  /**
+   * Sets one can to a fill ratio (0..1). With `filled` (`YYYY-MM-DD`) the
+   * can is dated to that day, otherwise the oldest fuel counts.
+   */
+  setCan(id: string, key: string, level: unknown, filled?: unknown): Promise<SetView> {
     const set = this.find(id)
     if (!set.cans.some((c) => c.key === key)) throw new NotFound(`unknown can "${key}" in set "${id}"`)
     const r = ratio(level)
-    return this.mutate(set, (current) => ({ ...current, [key]: r }))
+    const date = fillDate(filled)
+    return this.mutate(set, (current) => ({ ...current, [key]: r }), date, date ? [key] : [])
   }
 
-  /** Sets every can of a set to the same fill ratio (1 = all full). */
-  setAll(id: string, level: unknown): Promise<SetView> {
+  /** Sets every can of a set to the same fill ratio (1 = all full), dated like setCan. */
+  setAll(id: string, level: unknown, filled?: unknown): Promise<SetView> {
     const set = this.find(id)
     const r = ratio(level)
-    return this.mutate(set, () => Object.fromEntries(set.cans.map((c) => [c.key, r])))
+    const date = fillDate(filled)
+    const keys = set.cans.map((c) => c.key)
+    return this.mutate(set, () => Object.fromEntries(keys.map((k) => [k, r])), date, date ? keys : [])
   }
 
   /** Spreads a total volume in litres over the cans, first cans first. */
@@ -137,25 +165,38 @@ export class Tracker {
   }
 
   /**
-   * Applies a change once the new levels are saved, so a reported success
-   * survives a restart. Changes run one after another, each on the levels
+   * Applies a change once the new levels and fill dates are saved, so a
+   * reported success survives a restart. Cans that get fuel are dated
+   * `date` (default today) as nextFilled describes; `dated` lists cans
+   * whose date is set explicitly. Changes run one after another, each on the levels
    * the previous one left. Invalid input is rejected by the caller before
    * this, synchronously; the returned promise rejects with SaveFailed, or
    * NotFound when the plugin stopped before the change ran.
    */
-  private mutate(set: CanSet, next: (current: Record<string, number>) => Record<string, number>): Promise<SetView> {
+  private mutate(
+    set: CanSet,
+    next: (current: Record<string, number>) => Record<string, number>,
+    date?: string,
+    dated: readonly string[] = []
+  ): Promise<SetView> {
     const run = async (): Promise<SetView> => {
       // A queued change must not overwrite the file once a restarted plugin
       // has read it.
       if (this.closed) throw new NotFound('the plugin is not running')
       const levels = next({ ...this.levels[set.id] })
+      const filled = nextFilled(this.levels[set.id], levels, this.filled[set.id] ?? {}, date ?? this.today(), dated)
       try {
-        await this.store.save({ ...this.levels, [set.id]: levels })
+        // Dates first: if the levels then fail to save, the next start drops
+        // the dates of cans that are still empty; the other order could
+        // leave cans with fuel but without a date.
+        await this.stores.filled.save({ ...this.filled, [set.id]: filled })
+        await this.stores.levels.save({ ...this.levels, [set.id]: levels })
       } catch (error) {
         this.app.error(`Could not save fill levels: ${String(error)}`)
         throw new SaveFailed('could not save the fill levels; nothing was changed')
       }
       this.levels[set.id] = levels
+      this.filled[set.id] = filled
       if (!this.closed) {
         this.publish([set])
         this.app.setPluginStatus(this.status())
@@ -166,6 +207,12 @@ export class Tracker {
     this.queue = result.catch(() => {})
     return result
   }
+}
+
+function fillDate(v: unknown): string | undefined {
+  if (v === undefined || v === null || v === '') return undefined
+  if (!isDate(v)) throw new BadValue('filled must be a date written as YYYY-MM-DD')
+  return v
 }
 
 function ratio(level: unknown): number {

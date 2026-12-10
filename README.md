@@ -13,7 +13,7 @@ records which cans are full, empty or partly filled.
 
 - Signal K server 2.x. Route access levels for the webapp need 2.35 or later
   (see [Access](#access)).
-- Node.js 22 or later.
+- Node.js 24 or later.
 
 ## Setup
 
@@ -30,6 +30,11 @@ records which cans are full, empty or partly filled.
 | Cans | One line per kind of can: name, capacity in litres and how many identical cans there are. |
 
 New cans start empty. Open the webapp to fill them.
+
+**Resend interval (seconds)**, above the sets, is how often the plugin sends
+the values of all sets again (default 10). Apps that watch for fresh data then
+never mark the cans as stale. Set it to 0 to send values only when a level
+changes.
 
 ## Signal K paths
 
@@ -50,7 +55,8 @@ that tank.
 
 Single cans are not published. The values change only when someone changes a
 fill level, so the plugin marks them as event data: the server never treats
-them as stale.
+them as stale. It also sends them again at the resend interval, for apps that
+judge freshness by the time of the last update.
 
 ## Webapp
 
@@ -63,6 +69,20 @@ shows the total and every can:
 - **Total … L → Set** spreads a volume over the cans in the configured order:
   the first cans are full, one is partly filled, the rest are empty.
 - Per can: **Empty**, **Full**, or a slider in 5 % steps.
+
+### Fuel age
+
+Each can with fuel shows the day it was filled and how many days old the fuel
+is. **Full** and **Fill all** ask for that day, set to today; change it if the
+cans were filled earlier, then press **OK**.
+
+The oldest fuel counts:
+
+- A can that was empty and gets fuel (slider, **Total … L → Set**, a PUT) is
+  dated today.
+- Topping up a can that still holds fuel keeps its date. Press **Full** and
+  enter a date to record a fresh fill.
+- An empty can has no date.
 
 ## Changing levels from other apps
 
@@ -87,17 +107,19 @@ leaves the level unchanged.
 ### REST API
 
 The webapp uses these routes under `/plugins/jerry-can-tracker`.
-Volumes are in litres, levels are ratios from 0 to 1. Every answer is the
-set as JSON (`id`, `name`, `path`, `capacity`, `volume`, `level`, `cans`).
+Volumes are in litres, levels are ratios from 0 to 1, dates are
+`YYYY-MM-DD`. Every answer is the set as JSON (`id`, `name`, `path`,
+`capacity`, `volume`, `level`, `cans`); each can with fuel has a `filled`
+date.
 
 | Route | Body |
 |---|---|
 | `GET /api/sets` | – lists all sets |
 | `GET /api/sets/:id` | – |
-| `POST /api/sets/:id/fill` | – |
+| `POST /api/sets/:id/fill` | optional `{"filled": "2026-12-11"}` |
 | `POST /api/sets/:id/empty` | – |
 | `POST /api/sets/:id/volume` | `{"volume": 25}` |
-| `POST /api/sets/:id/cans/:key` | `{"level": 0.5}`; `key` comes from `GET /api/sets` |
+| `POST /api/sets/:id/cans/:key` | `{"level": 0.5}`, optional `"filled"`; `key` comes from `GET /api/sets` |
 
 ### Access
 
@@ -107,11 +129,12 @@ read/write access. Older servers allow these routes for admins only.
 ## Where data is kept
 
 - The sets are the plugin configuration.
-- Fill levels are in `levels.json` in the plugin's data directory, so they
-  survive restarts and updates, and changing them does not restart the
-  plugin.
+- Fill levels are in `levels.json` and fill dates in `filled.json` in the
+  plugin's data directory, so they survive restarts and updates, and changing
+  them does not restart the plugin.
 - Can keys follow the position in the configuration: reordering the can
-  lines of a set moves the fill levels with the position, not with the can.
+  lines of a set moves the fill levels and dates with the position, not with
+  the can.
 
 ## License
 
