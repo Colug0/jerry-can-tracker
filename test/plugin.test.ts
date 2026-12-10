@@ -317,8 +317,11 @@ describe('plugin', () => {
   })
 
   it('dates cans when they are filled and keeps the dates across restarts', async () => {
+    // A fixed clock, so the test cannot cross midnight; timers stay real.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 11, 12) })
     await start()
     const today = localDate()
+    expect(today).toBe('2026-12-11')
     let res = await call(f, 'POST /api/sets/:id/cans/:key', { id: 'dieselCans', key: '0-0' }, { level: 1, filled: '2026-11-20' })
     let cans = (res.data as { cans: Array<{ key: string; filled?: string }> }).cans
     expect(cans.find((c) => c.key === '0-0')!.filled).toBe('2026-11-20')
