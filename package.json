@@ -31,16 +31,16 @@
     "url": "git+https://github.com/Colug0/jerry-can-tracker.git"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "dependencies": {
-    "typebox": "^1.4.4"
+    "typebox": "^1.4.9"
   },
   "devDependencies": {
-    "@signalk/server-api": "^2.35.0",
-    "@types/node": "^24.0.0",
-    "typescript": "~5.9.3",
-    "vitest": "^4.1.12"
+    "@signalk/server-api": "^2.38.0",
+    "@types/node": "^24.19.5",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
   },
   "signalk": {
     "displayName": "Jerry Can Tracker",

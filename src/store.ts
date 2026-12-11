@@ -1,8 +1,5 @@
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Levels } from './model.js'
-
-const FILE = 'levels.json'
 
 /**
  * Pending writes per directory. Shared by all stores, because a plugin
@@ -12,18 +9,21 @@ const FILE = 'levels.json'
 const queues = new Map<string, Promise<void>>()
 
 /**
- * Keeps the fill levels in the plugin's data directory, so they survive
- * restarts and plugin updates, and changing them does not touch the plugin
- * configuration (which would restart the plugin).
+ * Keeps a JSON file in the plugin's data directory, so fill levels and fill
+ * dates survive restarts and plugin updates, and changing them does not
+ * touch the plugin configuration (which would restart the plugin).
  */
-export class LevelStore {
-  constructor(private readonly dir: string) {}
+export class JsonStore {
+  constructor(
+    private readonly dir: string,
+    private readonly file = 'levels.json'
+  ) {}
 
-  /** Waits for pending writes, so a restart reads the latest levels. */
+  /** Waits for pending writes in the directory, so a restart reads the latest data. */
   async load(): Promise<unknown> {
     await queues.get(this.dir)
     try {
-      return JSON.parse(await readFile(join(this.dir, FILE), 'utf8')) as unknown
+      return JSON.parse(await readFile(join(this.dir, this.file), 'utf8')) as unknown
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
       throw error
@@ -31,12 +31,12 @@ export class LevelStore {
   }
 
   /** Writes are queued and replace the file atomically. */
-  save(levels: Levels): Promise<void> {
-    const data = JSON.stringify(levels, null, 2)
+  save(value: unknown): Promise<void> {
+    const data = JSON.stringify(value, null, 2)
     const run = async (): Promise<void> => {
-      const tmp = join(this.dir, `${FILE}.tmp`)
+      const tmp = join(this.dir, `${this.file}.tmp`)
       await writeFile(tmp, data, 'utf8')
-      await rename(tmp, join(this.dir, FILE))
+      await rename(tmp, join(this.dir, this.file))
     }
     const next = (queues.get(this.dir) ?? Promise.resolve()).then(run, run)
     queues.set(

@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import type { ActionHandler, ActionResult, Plugin, ServerAPI } from '@signalk/server-api'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import createPlugin from '../src/index.js'
-import { LevelStore } from '../src/store.js'
+import { localDate } from '../src/model.js'
+import { JsonStore } from '../src/store.js'
 
 type Handler = (req: { params?: Record<string, string>; body?: unknown }, res: FakeRes) => void
 interface FakeRes {
@@ -131,8 +132,9 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   plugin?.stop()
+  vi.useRealTimers()
   // load() waits for writes still queued, which would otherwise race the rm
-  await new LevelStore(dir).load().catch(() => {})
+  await new JsonStore(dir).load().catch(() => {})
   await rm(dir, { recursive: true, force: true })
 })
 
@@ -215,7 +217,7 @@ describe('plugin', () => {
 
   it('reports a failed save and keeps the old level', async () => {
     await start()
-    const save = vi.spyOn(LevelStore.prototype, 'save').mockRejectedValue(new Error('disk full'))
+    const save = vi.spyOn(JsonStore.prototype, 'save').mockRejectedValue(new Error('disk full'))
     try {
       const res = await call(f, 'POST /api/sets/:id/fill', { id: 'dieselCans' })
       expect(res.code).toBe(500)
@@ -282,6 +284,81 @@ describe('plugin', () => {
     plugin.stop()
     expect((await call(f, 'GET /api/sets')).code).toBe(503)
     expect(await put(f, 'tanks.fuel.dieselCans.currentVolume', 0)).toMatchObject({ statusCode: 404 })
+  })
+
+  it('resends all values at the configured interval and stops on stop', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await start({ ...config, resendInterval: 30 })
+    const sent = f.deltas.length
+    vi.advanceTimersByTime(29_000)
+    expect(f.deltas.length).toBe(sent)
+    vi.advanceTimersByTime(1_000)
+    expect(f.deltas.length).toBe(sent + 1)
+    const paths = f.deltas.at(-1)!.updates[0].values.map((v) => v.path)
+    expect(paths).toContain('tanks.fuel.dieselCans.currentLevel')
+    expect(paths).toContain('tanks.fuel.petrolCans.name')
+    plugin.stop()
+    const stopped = f.deltas.length
+    vi.advanceTimersByTime(120_000)
+    expect(f.deltas.length).toBe(stopped)
+  })
+
+  it('resends every 10 s by default and not at all with 0', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await start()
+    let sent = f.deltas.length
+    vi.advanceTimersByTime(10_000)
+    expect(f.deltas.length).toBe(sent + 1)
+    plugin.stop()
+    await start({ ...config, resendInterval: 0 })
+    sent = f.deltas.length
+    vi.advanceTimersByTime(120_000)
+    expect(f.deltas.length).toBe(sent)
+  })
+
+  it('dates cans when they are filled and keeps the dates across restarts', async () => {
+    // A fixed clock, so the test cannot cross midnight; timers stay real.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 11, 12) })
+    await start()
+    const today = localDate()
+    expect(today).toBe('2026-12-11')
+    let res = await call(f, 'POST /api/sets/:id/cans/:key', { id: 'dieselCans', key: '0-0' }, { level: 1, filled: '2026-11-20' })
+    let cans = (res.data as { cans: Array<{ key: string; filled?: string }> }).cans
+    expect(cans.find((c) => c.key === '0-0')!.filled).toBe('2026-11-20')
+    expect(cans.find((c) => c.key === '0-1')!.filled).toBeUndefined()
+
+    // topping up keeps the date, new fuel in an empty can is dated today
+    await call(f, 'POST /api/sets/:id/volume', { id: 'dieselCans' }, { volume: 30 })
+    res = await call(f, 'GET /api/sets/:id', { id: 'dieselCans' })
+    cans = (res.data as { cans: Array<{ key: string; filled?: string }> }).cans
+    expect(cans.map((c) => c.filled)).toEqual(['2026-11-20', today, undefined])
+
+    // a PUT follows the same rules, emptying clears the date
+    expect(await put(f, 'tanks.fuel.dieselCans.currentVolume', 0.02)).toMatchObject({ statusCode: 200 })
+    res = await call(f, 'GET /api/sets/:id', { id: 'dieselCans' })
+    cans = (res.data as { cans: Array<{ key: string; filled?: string }> }).cans
+    expect(cans.map((c) => c.filled)).toEqual(['2026-11-20', undefined, undefined])
+
+    res = await call(f, 'POST /api/sets/:id/fill', { id: 'petrolCans' }, { filled: '2026-12-01' })
+    expect((res.data as { cans: Array<{ filled?: string }> }).cans[0].filled).toBe('2026-12-01')
+
+    const saved = JSON.parse(await readFile(join(dir, 'filled.json'), 'utf8'))
+    expect(saved).toEqual({ dieselCans: { '0-0': '2026-11-20' }, petrolCans: { '0-0': '2026-12-01' } })
+    plugin.stop()
+    await start()
+    res = await call(f, 'GET /api/sets/:id', { id: 'petrolCans' })
+    expect((res.data as { cans: Array<{ filled?: string }> }).cans[0].filled).toBe('2026-12-01')
+  })
+
+  it('rejects an invalid fill date and changes nothing', async () => {
+    await start()
+    for (const filled of ['2026-02-30', '11.12.2026', 5]) {
+      const res = await call(f, 'POST /api/sets/:id/cans/:key', { id: 'petrolCans', key: '0-0' }, { level: 1, filled })
+      expect(res.code).toBe(400)
+    }
+    expect((await call(f, 'POST /api/sets/:id/fill', { id: 'petrolCans' }, { filled: 'today' })).code).toBe(400)
+    const res = await call(f, 'GET /api/sets/:id', { id: 'petrolCans' })
+    expect(res.data).toMatchObject({ volume: 0 })
   })
 
   it('starts with a corrupt levels file reported as an error', async () => {

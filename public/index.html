@@ -34,6 +34,11 @@
             <button type="submit">Set</button>
           </form>
         </div>
+        <form class="date-form" hidden>
+          <label>Filled on <input type="date" name="filled" required /></label>
+          <button type="submit">OK</button>
+          <button type="button" data-action="cancel">Cancel</button>
+        </form>
         <ul class="cans"></ul>
       </section>
     </template>
@@ -43,11 +48,17 @@
           <span class="can-name"></span>
           <span class="can-volume"></span>
         </div>
+        <div class="can-age" hidden></div>
         <div class="can-controls">
           <button type="button" data-level="0">Empty</button>
           <input type="range" min="0" max="100" step="5" aria-label="Fill level in percent" />
-          <button type="button" data-level="1">Full</button>
+          <button type="button" data-action="full">Full</button>
         </div>
+        <form class="date-form" hidden>
+          <label>Filled on <input type="date" name="filled" required /></label>
+          <button type="submit">OK</button>
+          <button type="button" data-action="cancel">Cancel</button>
+        </form>
       </li>
     </template>
     <script type="module" src="app.js"></script>

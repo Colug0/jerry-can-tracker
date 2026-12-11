@@ -28,7 +28,8 @@ function body(req: Req): Record<string, unknown> {
  * REST API for the webapp, mounted at /plugins/jerry-can-tracker.
  * On servers with route access levels, reading needs read-only access and
  * changing levels read/write access; older servers keep every route admin-only.
- * Volumes are in litres, levels are ratios from 0 to 1.
+ * Volumes are in litres, levels are ratios from 0 to 1, fill dates are
+ * `YYYY-MM-DD`.
  */
 export function registerApi(router: RouterLike, tracker: () => Tracker | undefined): void {
   const rw: Registrar = typeof router.access === 'function' ? router.access('readwrite') : router
@@ -64,11 +65,11 @@ export function registerApi(router: RouterLike, tracker: () => Tracker | undefin
   )
   rw.post(
     '/api/sets/:id/cans/:key',
-    handle((t, req) => t.setCan(param(req, 'id'), param(req, 'key'), body(req).level))
+    handle((t, req) => t.setCan(param(req, 'id'), param(req, 'key'), body(req).level, body(req).filled))
   )
   rw.post(
     '/api/sets/:id/fill',
-    handle((t, req) => t.setAll(param(req, 'id'), 1))
+    handle((t, req) => t.setAll(param(req, 'id'), 1, body(req).filled))
   )
   rw.post(
     '/api/sets/:id/empty',

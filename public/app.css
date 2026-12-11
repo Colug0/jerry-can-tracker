@@ -144,7 +144,8 @@ h2 {
 }
 
 button,
-input[type='number'] {
+input[type='number'],
+input[type='date'] {
   font: inherit;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -202,6 +203,23 @@ button:disabled {
   flex: 1;
   min-width: 0;
   accent-color: var(--fill);
+}
+
+.can-age {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.date-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.date-form[hidden] {
+  display: none;
 }
 
 @media (max-width: 480px) {

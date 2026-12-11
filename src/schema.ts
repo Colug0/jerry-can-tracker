@@ -57,7 +57,18 @@ const SetSchema = Type.Object({
   cans: Type.Array(CanSchema, { title: 'Cans', minItems: 1 })
 })
 
+export const DEFAULT_RESEND_SECONDS = 10
+
 export const ConfigSchema = Type.Object({
+  resendInterval: Type.Optional(
+    Type.Integer({
+      title: 'Resend interval (seconds)',
+      description:
+        'Sends the values of all sets again at this interval, so apps that watch for fresh data do not mark them as stale. 0 sends them only when a level changes.',
+      minimum: 0,
+      default: DEFAULT_RESEND_SECONDS
+    })
+  ),
   sets: Type.Array(SetSchema, {
     title: 'Sets of jerry cans',
     description: 'Each set appears in Signal K as one tank with its total capacity and current volume',
