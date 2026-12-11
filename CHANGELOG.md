@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.2.0](https://github.com/Colug0/jerry-can-tracker/compare/v0.1.0...v0.2.0) (2026-12-11)
+
+
+### Upgrade notes
+
+* The Signal K server must run on Node.js 24 or later.
+* Nothing to set up: the values are now sent again every 10 seconds. Change
+  this under *Resend interval* in the plugin configuration, 0 turns it off.
+* Cans that were full before this update have no fill date. Press **Full**
+  and enter the day they were filled to see the age of their fuel.
+
+### ⚠ BREAKING CHANGES
+
+* require Node.js 24 or later
+
+### Features
+
+* require Node.js 24 or later ([3ff41dc](https://github.com/Colug0/jerry-can-tracker/commit/3ff41dccd289f7593ff1b4ecb50efe991cf691a6))
+* resend values at a configurable interval ([3ff41dc](https://github.com/Colug0/jerry-can-tracker/commit/3ff41dccd289f7593ff1b4ecb50efe991cf691a6))
+* show the age of the fuel in each can ([3ff41dc](https://github.com/Colug0/jerry-can-tracker/commit/3ff41dccd289f7593ff1b4ecb50efe991cf691a6))
+
+
+### Bug Fixes
+
+* **deps:** update typebox to 1.4.9 ([3ff41dc](https://github.com/Colug0/jerry-can-tracker/commit/3ff41dccd289f7593ff1b4ecb50efe991cf691a6))
+
 ## 0.1.0 (2026-11-18)
 
 
