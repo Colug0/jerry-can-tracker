@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.0](https://github.com/Colug0/jerry-can-tracker/compare/v0.1.0...v0.2.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* require Node.js 24 or later
+
+### Features
+
+* require Node.js 24 or later ([3ff41dc](https://github.com/Colug0/jerry-can-tracker/commit/3ff41dccd289f7593ff1b4ecb50efe991cf691a6))
+* resend values at a configurable interval ([3ff41dc](https://github.com/Colug0/jerry-can-tracker/commit/3ff41dccd289f7593ff1b4ecb50efe991cf691a6))
+* show the age of the fuel in each can ([3ff41dc](https://github.com/Colug0/jerry-can-tracker/commit/3ff41dccd289f7593ff1b4ecb50efe991cf691a6))
+
+
+### Bug Fixes
+
+* **deps:** update typebox to 1.4.9 ([3ff41dc](https://github.com/Colug0/jerry-can-tracker/commit/3ff41dccd289f7593ff1b4ecb50efe991cf691a6))
+
 ## 0.1.0 (2026-11-18)
 
 
