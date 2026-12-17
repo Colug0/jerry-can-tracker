@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Colug0/jerry-can-tracker/compare/v0.2.0...v0.3.0) (2026-12-17)
+
+
+### Features
+
+* edit lock and keep date when topping up ([#6](https://github.com/Colug0/jerry-can-tracker/issues/6)) ([fcfaa2a](https://github.com/Colug0/jerry-can-tracker/commit/fcfaa2afe846ffa6f3baf77c3ca1fe57a8e73041))
+
 ## [0.2.0](https://github.com/Colug0/jerry-can-tracker/compare/v0.1.0...v0.2.0) (2026-12-11)
 
 
