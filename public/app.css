@@ -226,9 +226,16 @@ button:disabled {
 
 /* Locked sets only show values; Edit unlocks their controls. */
 .set.locked .set-actions,
-.set.locked .can-controls button,
-.set.locked .date-form {
+.set.locked .can-controls,
+.set.locked .date-form,
+.set:not(.locked) .can-bar {
   display: none;
+}
+
+.bar.can-bar {
+  height: 8px;
+  border-radius: 4px;
+  margin: 6px 0 4px;
 }
 
 .edit[aria-pressed='true'] {

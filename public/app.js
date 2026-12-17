@@ -167,6 +167,10 @@ function renderSet(set) {
     const age = li.querySelector('.can-age')
     age.hidden = !(can.level > 0 && can.filled)
     age.textContent = age.hidden ? '' : ageText(can.filled)
+    const canPct = Math.round(can.level * 100)
+    const canFill = li.querySelector('.can-bar .bar-fill')
+    canFill.style.width = `${canPct}%`
+    canFill.classList.toggle('low', canPct <= 25)
     const range = li.querySelector('input[type="range"]')
     if (document.activeElement !== range) range.value = String(Math.round(can.level * 100))
   }
