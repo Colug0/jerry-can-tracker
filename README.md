@@ -65,6 +65,10 @@ shows the total and every can:
 
 ![The webapp with three sets](docs/screenshots/webapp.png)
 
+A set only shows its levels until you press **Edit**, so a stray tap or swipe
+cannot change them. **Done** locks it again; it also locks itself after two
+minutes without use or when you leave the page. While a set is unlocked:
+
 - **Fill all** / **Empty all** for the whole set.
 - **Total … L → Set** spreads a volume over the cans in the configured order:
   the first cans are full, one is partly filled, the rest are empty.
@@ -73,15 +77,18 @@ shows the total and every can:
 ### Fuel age
 
 Each can with fuel shows the day it was filled and how many days old the fuel
-is. **Full** and **Fill all** ask for that day, set to today; change it if the
-cans were filled earlier, then press **OK**.
+is. **Full** and **Fill all** ask for that day; change it if needed, then
+press **OK**. The day offered is today for an empty can and the can's own date
+for a can that still holds fuel, so topping up keeps it. **Fill all** offers
+the oldest date of the set when every can holds fuel, otherwise today.
 
 The oldest fuel counts:
 
 - A can that was empty and gets fuel (slider, **Total … L → Set**, a PUT) is
   dated today.
-- Topping up a can that still holds fuel keeps its date. Press **Full** and
-  enter a date to record a fresh fill.
+- Topping up a can that still holds fuel with the slider or **Total** keeps
+  its date. With **Full**, keep the date offered, or enter a newer one to
+  record a fresh fill.
 - An empty can has no date.
 
 ## Changing levels from other apps

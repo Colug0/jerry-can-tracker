@@ -1,5 +1,7 @@
 const API = '/plugins/jerry-can-tracker/api'
 const REFRESH_MS = 10_000
+/** An unlocked set locks itself after this long without being touched. */
+const LOCK_MS = 120_000
 
 const setsEl = document.getElementById('sets')
 const messageEl = document.getElementById('message')
@@ -8,6 +10,13 @@ const canTemplate = document.getElementById('can-template')
 
 /** Set ids with a request in flight; a refresh must not overwrite their controls. */
 const busy = new Set()
+
+/** Set ids whose controls were unlocked with Edit; all others only show values. */
+const unlocked = new Set()
+const lockTimers = new Map()
+
+/** The latest data shown per set id, for the date forms. */
+const shown = new Map()
 
 /**
  * Counts the changes started per set. A refresh whose GET began before a
@@ -40,8 +49,9 @@ function ageText(filled) {
 }
 
 /**
- * Shows a date form filled in with today; OK calls `onOk` with the chosen
- * date, Cancel just closes it.
+ * Returns a function that shows a date form filled in with the date it is
+ * given (default today); OK calls `onOk` with the chosen date, Cancel just
+ * closes it.
  */
 function setupDateForm(form, onOk) {
   const input = form.elements.filled
@@ -54,8 +64,8 @@ function setupDateForm(form, onOk) {
   form.querySelector('[data-action="cancel"]').addEventListener('click', () => {
     form.hidden = true
   })
-  return () => {
-    input.value = today()
+  return (initial = today()) => {
+    input.value = initial
     input.max = today()
     form.hidden = false
     input.focus()
@@ -98,7 +108,11 @@ function renderSet(set) {
     const askFillAll = setupDateForm(el.querySelector(':scope > .date-form'), (filled) =>
       change(set.id, `/sets/${enc(set.id)}/fill`, { filled })
     )
-    el.querySelector('[data-action="fill"]').addEventListener('click', askFillAll)
+    el.querySelector('[data-action="fill"]').addEventListener('click', () => askFillAll(fillAllDate(shown.get(set.id))))
+    el.querySelector('[data-action="edit"]').addEventListener('click', () => setLocked(set.id, unlocked.has(set.id)))
+    for (const type of ['pointerdown', 'keydown', 'input']) {
+      el.addEventListener(type, () => keepUnlocked(set.id))
+    }
     el.querySelector('[data-action="empty"]').addEventListener('click', () => change(set.id, `/sets/${enc(set.id)}/empty`))
     el.querySelector('.volume-form').addEventListener('submit', (ev) => {
       ev.preventDefault()
@@ -111,6 +125,7 @@ function renderSet(set) {
     })
     setsEl.appendChild(el)
   }
+  shown.set(set.id, set)
   el.querySelector('.set-name').textContent = set.name
   el.querySelector('.set-path').textContent = set.path
   el.querySelector('.set-total').textContent = `${fmt(set.volume)} / ${fmt(set.capacity)} L`
@@ -135,7 +150,11 @@ function renderSet(set) {
         b.addEventListener('click', () => change(set.id, path, { level: Number(b.dataset.level) }))
       }
       const askFull = setupDateForm(li.querySelector('.date-form'), (filled) => change(set.id, path, { level: 1, filled }))
-      li.querySelector('[data-action="full"]').addEventListener('click', askFull)
+      li.querySelector('[data-action="full"]').addEventListener('click', () => {
+        // Topping up keeps the date of the fuel already in the can.
+        const current = shown.get(set.id)?.cans.find((c) => c.key === can.key)
+        askFull(current && current.level > 0 && current.filled ? current.filled : today())
+      })
       const range = li.querySelector('input[type="range"]')
       range.addEventListener('input', () => {
         li.querySelector('.can-volume').textContent = canText(can, Number(range.value) / 100)
@@ -151,6 +170,49 @@ function renderSet(set) {
     const range = li.querySelector('input[type="range"]')
     if (document.activeElement !== range) range.value = String(Math.round(can.level * 100))
   }
+  updateControls(set.id)
+}
+
+/**
+ * Date offered by Fill all: when every can already holds fuel, the oldest
+ * date among them, since topping up keeps it; otherwise today.
+ */
+function fillAllDate(set) {
+  if (!set || set.cans.length === 0 || set.cans.some((c) => !(c.level > 0))) return today()
+  const dates = set.cans.map((c) => c.filled).filter(Boolean).sort()
+  return dates[0] ?? today()
+}
+
+/** Enables a set's controls only while it is unlocked and no change is running. */
+function updateControls(id) {
+  const el = setsEl.querySelector(`[data-set="${CSS.escape(id)}"]`)
+  if (!el) return
+  const locked = !unlocked.has(id)
+  el.classList.toggle('locked', locked)
+  const edit = el.querySelector('[data-action="edit"]')
+  edit.textContent = locked ? 'Edit' : 'Done'
+  edit.setAttribute('aria-pressed', String(!locked))
+  edit.disabled = busy.has(id)
+  for (const c of el.querySelectorAll('button, input')) {
+    if (c !== edit) c.disabled = locked || busy.has(id)
+  }
+  if (locked) for (const f of el.querySelectorAll('.date-form')) f.hidden = true
+}
+
+function setLocked(id, locked) {
+  clearTimeout(lockTimers.get(id))
+  lockTimers.delete(id)
+  if (locked) unlocked.delete(id)
+  else {
+    unlocked.add(id)
+    lockTimers.set(id, setTimeout(() => setLocked(id, true), LOCK_MS))
+  }
+  updateControls(id)
+}
+
+/** Restarts the timer of an unlocked set while it is being used. */
+function keepUnlocked(id) {
+  if (unlocked.has(id)) setLocked(id, false)
 }
 
 function canText(can, level) {
@@ -162,10 +224,9 @@ function enc(s) {
 }
 
 function setBusy(id, on) {
-  const el = setsEl.querySelector(`[data-set="${CSS.escape(id)}"]`)
   if (on) busy.add(id)
   else busy.delete(id)
-  if (el) for (const c of el.querySelectorAll('button, input')) c.disabled = on
+  updateControls(id)
 }
 
 function bump(id) {
@@ -198,7 +259,12 @@ async function refresh(forceId) {
   try {
     const sets = await request('/sets')
     const ids = sets.map((s) => s.id)
-    for (const el of [...setsEl.children]) if (!ids.includes(el.dataset.set)) el.remove()
+    for (const el of [...setsEl.children]) {
+      if (ids.includes(el.dataset.set)) continue
+      setLocked(el.dataset.set, true)
+      shown.delete(el.dataset.set)
+      el.remove()
+    }
     for (const set of sets) {
       if (revision(set.id) !== (started.get(set.id) ?? 0)) continue
       if (set.id === forceId || !busy.has(set.id)) renderSet(set)
@@ -219,4 +285,5 @@ setInterval(() => {
 }, REFRESH_MS)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refresh()
+  else for (const id of [...unlocked]) setLocked(id, true)
 })
