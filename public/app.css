@@ -100,6 +100,12 @@ h2 {
   word-break: break-all;
 }
 
+.set-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .set-total {
   font-weight: 600;
   white-space: nowrap;
@@ -216,6 +222,26 @@ button:disabled {
   gap: 8px;
   align-items: center;
   margin-top: 8px;
+}
+
+/* Locked sets only show values; Edit unlocks their controls. */
+.set.locked .set-actions,
+.set.locked .can-controls,
+.set.locked .date-form,
+.set:not(.locked) .can-bar {
+  display: none;
+}
+
+.bar.can-bar {
+  height: 8px;
+  border-radius: 4px;
+  margin: 6px 0 4px;
+}
+
+.edit[aria-pressed='true'] {
+  background: var(--fill);
+  border-color: var(--fill);
+  color: #fff;
 }
 
 .date-form[hidden] {
