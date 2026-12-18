@@ -3,6 +3,16 @@
 ## [0.3.0](https://github.com/Colug0/jerry-can-tracker/compare/v0.2.0...v0.3.0) (2026-12-17)
 
 
+### Upgrade notes
+
+* Nothing to set up. Fill levels and dates are kept.
+* The webapp now only shows the levels of a set. Press **Edit** to change
+  them and **Done** when finished; a set also locks itself after two minutes
+  without use or when you leave the page.
+* **Full** on a can that still holds fuel offers the can's own fill date, so
+  topping up keeps the age of the fuel. **Fill all** offers the oldest date of
+  the set when every can holds fuel, otherwise today.
+
 ### Features
 
 * edit lock and keep date when topping up ([#6](https://github.com/Colug0/jerry-can-tracker/issues/6)) ([fcfaa2a](https://github.com/Colug0/jerry-can-tracker/commit/fcfaa2afe846ffa6f3baf77c3ca1fe57a8e73041))
